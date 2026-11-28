@@ -254,7 +254,7 @@ dialog .toast{top:14px;bottom:auto}
 const GRAPH_CLIENT_ID_DEFAULT = 'a54276ff-ae02-48d7-83c3-331d7dd2c034';   // Azure app registration for THIS page (or paste it in Data & sync)
 const DATA_FOLDER = 'marc.kirsten/Browser Tools/Travel Manager';        // OneDrive folder (keep the marc.kirsten/ prefix)
 const DATA_FILE = DATA_FOLDER + '/travel-data.json';
-const VERSION = '2026-11-22 · travel manager v3.10';
+const VERSION = '2026-11-22 · travel manager v3.11';
 /* ============================================================ */
 
 const LS_KEY='travel-mgr-data-v1', LS_DIRTY='travel-mgr-dirty-v1', LS_SEL='travel-mgr-sel-v1', LS_PREV='travel-mgr-prev-v1', LS_CID='travel-mgr-clientid-v1', LS_VIEW='travel-mgr-view-v1';
@@ -1365,7 +1365,15 @@ async function fetchRoute(mode,all,force){
     const base=railUrl();
     d=await fetchDiag(base+(base.includes('?')?'&':'?')+all.map(p=>'point='+p.lat+','+p.lng).join('&')+'&profile=all_tracks&points_encoded=false&type=json',20000);
     const p0=d.json&&d.json.paths&&d.json.paths[0];
-    if(p0&&p0.points&&p0.points.coordinates&&p0.points.coordinates.length>1){pts=p0.points.coordinates.map(c=>[c[1],c[0]]);note='Route follows the rail line (OpenStreetMap track data).';}
+    if(p0&&p0.points&&p0.points.coordinates&&p0.points.coordinates.length>1){pts=p0.points.coordinates.map(c=>[c[1],c[0]]);note='Route follows the rail line (OpenStreetMap track data).';
+      /* sanity check: the rail server sometimes snaps a pin to a disconnected network and returns a huge detour (e.g. Namba to Shin-Osaka via Akashi and Kansai Airport) */
+      const along=a=>{let s=0;for(let i=1;i<a.length;i++)s+=kmBetween({lat:a[i-1][0],lng:a[i-1][1]},{lat:a[i][0],lng:a[i][1]});return s;};
+      const straight=along(all.map(p=>[+p.lat,+p.lng])),routed=along(pts);
+      if(routed>straight*2.5+3){
+        d.sanity='REJECTED: the server returned a '+Math.round(routed)+' km route for places '+Math.round(straight)+' km apart in a straight line (limit '+Math.round(straight*2.5+3)+' km). It most likely joined two unconnected tracks, so the line was not used.';
+        pts=null;note='The rail server returned a route about '+(routed/Math.max(straight,.1)).toFixed(1)+' times longer than the straight distance, which looks wrong, so a dashed straight line is shown instead. Add a Stop on the way on the real line, or move a pin onto the station.';
+        const res={pts:null,note,diag:d,rejected:true};lastRouteDiag=d;return res;
+      }}
   }
   const res={pts,note,diag:d};lastRouteDiag=d;
   if(pts)routeCache.set(key,res);
@@ -1377,6 +1385,7 @@ function explainDiag(mode,d){
   if(d.error)lines.push('Result: FAILED — '+d.error);
   else{
     lines.push('HTTP status: '+d.status);
+    if(d.sanity)lines.push(d.sanity);
     const msg=d.json&&(d.json.message||(d.json.hints&&d.json.hints[0]&&d.json.hints[0].message)||d.json.code);
     if(msg)lines.push('Server message: '+msg);
     else if(!d.json)lines.push('The server answered with something that is not a route: '+d.body.slice(0,200));
@@ -1395,6 +1404,7 @@ async function drawRoute(map,a,b,mode,color,via,noFetch){
   else{
     const r=noFetch?null:await fetchRoute(mode,all);diag=r&&r.diag;
     if(r&&r.pts){pts=r.pts;dash=null;note=r.note+(vs.length?' (through your stops)':'');}
+    else if(r&&r.rejected)note=r.note;
     else if(['car','bus','walk','train','subway'].includes(mode))note='Could not get the real route (service unreachable or no track/road found), so a straight line is shown. '+(vs.length?'It passes through your stops.':'Add stops on the way to bend the line.');
   }
   let line;
@@ -1792,7 +1802,7 @@ async function routeDiag(){
   pre.textContent='Testing the route service…';
   const all=[d.fromCoord,...(d.via||[]).filter(Boolean),d.toCoord];
   const r=await fetchRoute(d.mode,all,true);
-  pre.textContent=explainDiag(d.mode,r.diag)+(r.pts?'\nSUCCESS: found a route with '+r.pts.length+' points.':'\nNo route line was drawn — a dashed straight line is shown instead.');
+  pre.textContent=explainDiag(d.mode,r.diag)+(r.pts?'\nSUCCESS: found a route with '+r.pts.length+' points.':'\n'+(r.rejected?'The route was rejected as too long (see above), so a dashed straight line is shown.':'No route line was drawn — a dashed straight line is shown instead.'));
   if(r.pts)mountEdMap();
 }
 function addVia(){readForm();const d=ed.draft;if(!d.via)d.via=[];d.via.push(null);renderItemDialog(false);const e=$('#f_llvia_'+(d.via.length-1));if(e)e.focus();}
