@@ -254,7 +254,7 @@ dialog .toast{top:14px;bottom:auto}
 const GRAPH_CLIENT_ID_DEFAULT = 'a54276ff-ae02-48d7-83c3-331d7dd2c034';   // Azure app registration for THIS page (or paste it in Data & sync)
 const DATA_FOLDER = 'marc.kirsten/Browser Tools/Travel Manager';        // OneDrive folder (keep the marc.kirsten/ prefix)
 const DATA_FILE = DATA_FOLDER + '/travel-data.json';
-const VERSION = '2026-11-22 · travel manager v3.11';
+const VERSION = '2026-11-30 · travel manager v3.12';
 /* ============================================================ */
 
 const LS_KEY='travel-mgr-data-v1', LS_DIRTY='travel-mgr-dirty-v1', LS_SEL='travel-mgr-sel-v1', LS_PREV='travel-mgr-prev-v1', LS_CID='travel-mgr-clientid-v1', LS_VIEW='travel-mgr-view-v1';
@@ -334,7 +334,7 @@ function normalise(o){
   for(const t of d.trips){t.id=t.id||uid();t.name=t.name||'Trip';t.days=t.days||{};t.region=t.region||'';t.sources=Array.isArray(t.sources)?t.sources:[];t.actions=Array.isArray(t.actions)?t.actions:[];}
   for(const n of d.notes){n.id=n.id||uid();n.title=n.title||'';n.body=n.body||'';n.atts=Array.isArray(n.atts)?n.atts:[];}
   for(const it of d.items){if(it.via!=null)it.via=(Array.isArray(it.via)?it.via:[]).filter(v=>!v||(isFinite(v.lat)&&isFinite(v.lng)));}
-  for(const it of d.items){it.id=it.id||uid();it.atts=Array.isArray(it.atts)?it.atts:[];it.notes=it.notes||'';for(const f of ['bk','ref','price','how','svc','bkNote'])it[f]=it[f]||'';}
+  for(const it of d.items){it.id=it.id||uid();it.atts=Array.isArray(it.atts)?it.atts:[];it.notes=it.notes||'';for(const f of ['bk','ref','price','how','svc','bkNote','platform','exitNote'])it[f]=it[f]||'';}
   return d;
 }
 const trip=()=>data.trips.find(t=>t.id===selTrip)||null;
@@ -659,7 +659,7 @@ function splitTitle(t){
   if(title.length>90){notes=(title+(notes?'\n'+notes:'')).trim();title=title.slice(0,85).replace(/\s+\S*$/,'')+'…';}
   return {title:title.replace(/[\s,;:\-–—]+$/,'').trim(),notes};
 }
-function blankItem(){return {type:'activity',date:'',endDate:'',time:'',endTime:'',slot:'',title:'',place:'',from:'',to:'',mode:'',meal:'',notes:'',bk:'',ref:'',price:'',how:'',svc:'',bkNote:''};}
+function blankItem(){return {type:'activity',date:'',endDate:'',time:'',endTime:'',slot:'',title:'',place:'',from:'',to:'',mode:'',meal:'',notes:'',bk:'',ref:'',price:'',how:'',svc:'',bkNote:'',platform:'',exitNote:''};}
 const sim=(a,b)=>{const x=norm(a),y=norm(b);if(!x||!y)return 0;return Math.max(jac(a,b),(x.includes(y)||y.includes(x))?.7:0);};
 const GENERIC=new Set('the a at into of check in out drop bags bag luggage travel to hotel and early permitting otherwise store'.split(' '));
 const sharedTokens=(a,b)=>{const A=norm(a).split(' ').filter(w=>w.length>2&&!GENERIC.has(w)),B=new Set(norm(b).split(' '));return A.filter(w=>B.has(w)).length;};
@@ -1163,7 +1163,9 @@ const keyOf=i=>(i.impType||i.type)+'|'+i.date+'|'+norm(i.title);
 function dice(a,b){a=norm(a).replace(/ /g,'');b=norm(b).replace(/ /g,'');if(a.length<2||b.length<2)return 0;const bg=s=>{const m=new Map();for(let i=0;i<s.length-1;i++){const g=s.slice(i,i+2);m.set(g,(m.get(g)||0)+1);}return m;};const A=bg(a),B=bg(b);let n=0;A.forEach((v,k)=>{if(B.has(k))n+=Math.min(v,B.get(k));});return 2*n/(a.length+b.length-2);}
 function jac(a,b){const A=new Set(norm(a).split(' ').filter(Boolean)),B=new Set(norm(b).split(' ').filter(Boolean));if(!A.size||!B.size)return 0;let n=0;A.forEach(x=>{if(B.has(x))n++;});return n/(A.size+B.size-n);}
 const snap=n=>{const o={};for(const f of IMPORT_FIELDS)o[f]=n[f]||'';return o;};
-function hasUserContent(i){const ed=['bk','ref','price','how','svc','bkNote'].some(f=>(i[f]||'')!==((i.imp&&i.imp[f])||''));return !!(i.notes&&i.notes.trim())||(i.atts&&i.atts.length)||i.mapLink||i.coordManual||i.link||ed;}
+/* a bare number or letter reads as 'Platform 14'; anything longer (e.g. 'Track 3 (Shinkansen)') is shown as typed */
+function platTxt(p){p=String(p||'').trim();return /^[0-9A-Za-z]{1,3}$/.test(p)?'Platform '+p:p;}
+function hasUserContent(i){const ed=['bk','ref','price','how','svc','bkNote'].some(f=>(i[f]||'')!==((i.imp&&i.imp[f])||''));return !!(i.notes&&i.notes.trim())||!!i.platform||!!i.exitNote||(i.atts&&i.atts.length)||i.mapLink||i.coordManual||i.link||ed;}
 function planImport(parsed,tripId,onlyDate){
   const existing=data.items.filter(i=>i.trip===tripId&&(!onlyDate||i.date===onlyDate));
   const used=new Set(),rows=[];
@@ -1456,7 +1458,7 @@ function cardHtml(it,date){
   }else tm=it.time?(it.time+(it.endTime?'–'+it.endTime:'')):(it.slot||'');
   if(it.type==='placeholder')tag='<span class="tag opt">Option</span>';
   let sub=[];
-  if(it.type==='transport'){if(it.from||it.to)sub.push(esc(it.from)+' → '+esc(it.to));if(it.ref)sub.push(esc(it.ref));}
+  if(it.type==='transport'){if(it.from||it.to)sub.push(esc(it.from)+' → '+esc(it.to));if(it.ref)sub.push(esc(it.ref));if(it.platform)sub.push('<b>'+esc(platTxt(it.platform))+'</b>');if(it.exitNote)sub.push('Exit: '+esc(it.exitNote));}
   else if(it.type==='food'){const ml=(MEALS.find(m=>m[0]===it.meal)||[])[1];if(ml&&it.meal)sub.push(esc(ml));if(it.place)sub.push(esc(it.place));}
   else if(it.type==='stay'){if(it.address||it.place)sub.push(esc(it.address||it.place));if(date===it.date&&it.endDate)sub.push('until '+esc(fmtShort(it.endDate)));}
   else if(it.place)sub.push(esc(it.place));
@@ -1649,7 +1651,7 @@ function renderItemDialog(first){
   else if(d.type==='food')f+='<div class="grid4">'+fld('Date',inp('f_date',d.date,'date'))+fld('Meal','<select id="f_meal">'+MEALS.map(m=>'<option value="'+m[0]+'"'+(m[0]===d.meal?' selected':'')+'>'+m[1]+'</option>').join('')+'</select>')+fld('Start time',inp('f_time',d.time,'time'))+fld('End time',inp('f_etime',d.endTime,'time'))+'</div>'+fld('Place / venue',inp('f_place',d.place,'text','Name of the restaurant or area'))+'<div class="grid2">'+fld('Booking reference',inp('f_ref',d.ref))+fld('Menu / web link',inp('f_link',d.link,'url','https://'))+'</div>';
   else if(d.type==='placeholder')f+='<div class="hint" style="margin:-2px 0 8px">Not part of the plan: an option for this day if plans change (wet weather, closures, a spare hour). It shows on the map as a dashed pin. Change the Type to Activity or Meal when you decide to go.</div><div class="grid2">'+fld('Day it could be done',inp('f_date',d.date,'date'))+fld('Roughly when (optional)',inp('f_time',d.time,'time'))+'</div>'+fld('Place',inp('f_place',d.place,'text','Where it is (helps the map)'))+fld('Web link',inp('f_link',d.link,'url','https://'));
   else if(d.type==='activity'||d.type==='other')f+='<div class="grid3">'+fld('Date',inp('f_date',d.date,'date'))+fld('Start time',inp('f_time',d.time,'time'))+fld('End time',inp('f_etime',d.endTime,'time'))+'</div>'+fld('Place',inp('f_place',d.place,'text','Where it is (helps the map)'))+'<div class="grid2">'+fld(d.type==='other'?'Reference':'Booking / ticket reference',inp('f_ref',d.ref))+fld('Web link',inp('f_link',d.link,'url','https://'))+'</div>';
-  else f+='<div class="grid3">'+fld('Date',inp('f_date',d.date,'date'))+fld('Mode','<select id="f_mode">'+MODES.map(m=>'<option value="'+m[0]+'"'+(m[0]===(d.mode||'other')?' selected':'')+'>'+m[1]+'</option>').join('')+'</select>')+fld('Depart',inp('f_time',d.time,'time'))+'</div><div class="grid3">'+fld('From',inp('f_from',d.from,'text','e.g. Tokyo Station'))+fld('To',inp('f_to',d.to,'text','e.g. Shin-Osaka'))+fld('Arrive',inp('f_etime',d.endTime,'time'))+'</div><div class="grid2">'+fld(rail?'Service':'Service / booking reference',inp('f_ref',d.ref))+fld('Booking / web link',inp('f_link',d.link,'url','https://'))+'</div>';
+  else f+='<div class="grid3">'+fld('Date',inp('f_date',d.date,'date'))+fld('Mode','<select id="f_mode">'+MODES.map(m=>'<option value="'+m[0]+'"'+(m[0]===(d.mode||'other')?' selected':'')+'>'+m[1]+'</option>').join('')+'</select>')+fld('Depart',inp('f_time',d.time,'time'))+'</div><div class="grid3">'+fld('From',inp('f_from',d.from,'text','e.g. Tokyo Station'))+fld('To',inp('f_to',d.to,'text','e.g. Shin-Osaka'))+fld('Arrive',inp('f_etime',d.endTime,'time'))+'</div><div class="grid2">'+fld(rail?'Service':'Service / booking reference',inp('f_ref',d.ref))+fld('Booking / web link',inp('f_link',d.link,'url','https://'))+'</div>'+(rail?'<div class="grid2">'+fld('Departure platform / track',inp('f_plat',d.platform,'text','e.g. Platform 14, or Track 3 (Shinkansen)'))+fld('Exit notes (at the arrival station)',inp('f_exit',d.exitNote,'text','e.g. Central Exit, then Exit B3 for the hotel'))+'</div>':'');
   const bkBlk='<div class="blk"><h4>'+ico('clip')+'Booking</h4><div class="grid3">'+fld('Status','<select id="f_bk">'+BK_STATUS.map(s=>'<option value="'+s[0]+'"'+(s[0]===(d.bk||'')?' selected':'')+'>'+s[1]+'</option>').join('')+'</select>')+fld(rail?'Booking number':'Price',inp('f_price',d.price,'text',rail?'e.g. booking or reservation number':'e.g. A$465.83 total'))+(tr?fld('Service / operator',inp('f_svc',d.svc,'text','e.g. Narita Express')):fld('Booking note',inp('f_bknote',d.bkNote,'text','e.g. 8:00 PM, 2 people, counter')))+'</div>'+fld('How to book / contact',inp('f_how',d.how,'text','Website, phone, or who to ask'))+(tr?fld('Booking note',inp('f_bknote',d.bkNote,'text','e.g. reservation mandatory')):'')+(tr?'<label class="chk" style="margin-top:6px"><input type="checkbox" id="f_valid"'+(d.valid?' checked':'')+'> <b>✓ Validated</b> — route, times and booking checked</label>':'')+'</div>';
   const dlg=$('#dlg');
   dlg.innerHTML='<div class="dbody k-'+d.type+'"><div class="dh">'+ico(tr?iconFor(d):ty.icon)+'<span>'+(ed.isNew?'Add ':'Edit ')+(d.type==='placeholder'?'placeholder':ty.add.toLowerCase())+'</span><button class="x" data-act="dclose" aria-label="Close">&times;</button></div><div class="db">'+f+(d.type==='placeholder'?'':bkBlk)+
@@ -1690,7 +1692,7 @@ function gmUrl(d){
 function readForm(){
   const d=ed.draft,g=id=>{const e=$('#'+id);return e?e.value.trim():null;};
   const set=(f,id)=>{const v=g(id);if(v!==null)d[f]=v;};
-  set('title','f_title');set('date','f_date');set('endDate','f_end');set('time','f_time');set('endTime','f_etime');set('address','f_addr');set('place','f_place');set('meal','f_meal');set('mode','f_mode');set('from','f_from');set('to','f_to');set('ref','f_ref');set('link','f_link');set('mapLink','f_maplink');set('bk','f_bk');set('price','f_price');set('svc','f_svc');set('how','f_how');set('bkNote','f_bknote');{const vc=$('#f_valid');if(vc)d.valid=vc.checked;}
+  set('title','f_title');set('date','f_date');set('endDate','f_end');set('time','f_time');set('endTime','f_etime');set('address','f_addr');set('place','f_place');set('meal','f_meal');set('mode','f_mode');set('from','f_from');set('to','f_to');set('ref','f_ref');set('link','f_link');set('mapLink','f_maplink');set('bk','f_bk');set('price','f_price');set('svc','f_svc');set('how','f_how');set('bkNote','f_bknote');set('platform','f_plat');set('exitNote','f_exit');{const vc=$('#f_valid');if(vc)d.valid=vc.checked;}
   const n=$('#f_notes');if(n)d.notes=n.value;
   if(d.time)d.slot='';
 }
@@ -2003,7 +2005,7 @@ const REP={
     ['Date',i=>fmtShort(i.date)],['Meal',i=>(MEALS.find(m=>m[0]===i.meal)||[])[1]||''],['Time',i=>i.time+(i.endTime?'–'+i.endTime:'')],['Restaurant / meal',i=>i.title],['Where',i=>i.place],
     ['Status',i=>BK_LABEL[i.bk]||''],['Reference',i=>i.ref],['Price',i=>i.price],['How to book / contact',i=>i.how],['Booking note',i=>i.bkNote],['Notes',i=>trunc(i.notes,160)]]},
   transport:{label:'Transport',cols:[
-    ['Date',i=>fmtShort(i.date)],['Depart',i=>i.time],['Arrive',i=>i.endTime],['Journey',i=>(i.from||i.to)?i.from+' → '+i.to:i.title],['Mode',i=>modeLabel(i.mode)],['Service',i=>i.svc],
+    ['Date',i=>fmtShort(i.date)],['Depart',i=>i.time],['Arrive',i=>i.endTime],['Journey',i=>(i.from||i.to)?i.from+' → '+i.to:i.title],['Mode',i=>modeLabel(i.mode)],['Service',i=>i.svc],['Platform',i=>i.platform],['Exit notes',i=>i.exitNote],
     ['Status',i=>BK_LABEL[i.bk]||''],['Validated',i=>i.valid?'Yes':''],['Reference',i=>i.ref],['Price / booking no.',i=>i.price],['How to book / contact',i=>i.how],['Booking note',i=>i.bkNote]]}
 };
 function repItems(tab){
@@ -2601,7 +2603,7 @@ function pdfItemLines(it,date,o){
   const bits=[];
   if(it.type==='transport'){
     if(it.from||it.to)bits.push((it.from||'?')+' -> '+(it.to||'?'));
-    const m=modeLabel(it.mode);if(m)bits.push(m);if(it.svc)bits.push(it.svc);
+    const m=modeLabel(it.mode);if(m)bits.push(m);if(it.svc)bits.push(it.svc);if(it.platform)bits.push(platTxt(it.platform));if(it.exitNote)bits.push('Exit: '+it.exitNote);
   }else if(it.type==='food'){
     const ml=(MEALS.find(x=>x[0]===it.meal)||[])[1];if(ml&&it.meal)bits.push(ml);if(it.place)bits.push(it.place);
   }else if(it.type==='stay'){
