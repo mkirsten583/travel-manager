@@ -214,6 +214,7 @@ dialog .toast{top:14px;bottom:auto}
 .srcrow{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)}.srcrow:first-of-type{border-top:0}.srcbtn{display:flex;gap:5px;flex-wrap:wrap}
 .fchip.kall.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.fchip .n{opacity:.75;font-weight:700}
 .calfilt{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.fchip{display:inline-flex;gap:5px;align-items:center;font:inherit;font-size:13px;font-weight:600;padding:3px 11px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;opacity:.7}.fchip.on{background:var(--k);color:var(--surface);border-color:var(--k);opacity:1}.fchip svg{width:14px;height:14px}
+.wxb{background:#fff;color:#1b2733;border:1px solid #0003;border-radius:14px;padding:2px 8px 2px 5px;font:700 12px/1.4 system-ui,sans-serif;box-shadow:0 1px 4px #0005;white-space:nowrap;display:inline-flex;align-items:center;gap:3px;cursor:pointer}.wxb .wxi{font-size:15px}.wxb .wxlo{font-weight:400;color:#5b6b78}.wxb .wxd{font-weight:600;color:#5b6b78;margin-right:3px;font-size:11px}.wxtb{border-collapse:collapse;margin:4px 0;font-size:12px}.wxtb td{padding:1px 8px 1px 0}
 .pinw{position:relative;width:22px;height:22px}.ptag{position:absolute;left:26px;top:50%;transform:translateY(-50%);background:var(--k,#2b6cb0);color:#fff;font:700 11px/1 system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;border:1px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);pointer-events:none}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3/lib/msal-browser.min.js"></script>
@@ -254,7 +255,7 @@ dialog .toast{top:14px;bottom:auto}
 const GRAPH_CLIENT_ID_DEFAULT = 'a54276ff-ae02-48d7-83c3-331d7dd2c034';   // Azure app registration for THIS page (or paste it in Data & sync)
 const DATA_FOLDER = 'marc.kirsten/Browser Tools/Travel Manager';        // OneDrive folder (keep the marc.kirsten/ prefix)
 const DATA_FILE = DATA_FOLDER + '/travel-data.json';
-const VERSION = '2026-11-30 · travel manager v3.12';
+const VERSION = '2026-12-03 · travel manager v3.13';
 /* ============================================================ */
 
 const LS_KEY='travel-mgr-data-v1', LS_DIRTY='travel-mgr-dirty-v1', LS_SEL='travel-mgr-sel-v1', LS_PREV='travel-mgr-prev-v1', LS_CID='travel-mgr-clientid-v1', LS_VIEW='travel-mgr-view-v1';
@@ -1417,6 +1418,7 @@ const TYPE_COLOR={stay:'#8a5a2b',food:'#c0562a',activity:'#8e44ad',transport:'#2
 function pinIcon(type,label,tag){return L.divIcon({className:'',html:'<div class="pinw"><div class="pin k-'+type+'">'+esc(label||'')+'</div>'+(tag?'<span class="ptag k-'+type+'">'+esc(tag)+'</span>':'')+'</div>',iconSize:[22,22],iconAnchor:[11,11]});}
 let mapTags=true;try{mapTags=localStorage.getItem('travel-mgr-maptags-v1')!=='0';}catch(e){}
 const dayNo=d=>{const i=tripDays(trip()).indexOf(d);return i<0?'':'D'+(i+1);};
+let mapWx=true;try{mapWx=localStorage.getItem('travel-mgr-mapwx-v1')!=='0';}catch(e){}
 const pinTag=(date,time)=>mapTags?[dayNo(date),time].filter(Boolean).join('/'):'';
 function newMap(el){
   const m=L.map(el,{scrollWheelZoom:true});
@@ -1561,7 +1563,7 @@ function renderAgenda(){
 let bigMap=null;
 function renderMapView(){
   const t=trip(),days=tripDays(t);
-  $('#main').innerHTML='<div class="row1" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><select id="mapDay" class="btn" style="padding:6px 8px"><option value="">All days</option>'+days.map((d,i)=>'<option value="'+d+'"'+(d===mapDayFilter?' selected':'')+'>Day '+(i+1)+' · '+esc(fmtShort(d))+'</option>').join('')+'</select><label class="chk"><input type="checkbox" id="map_tags" '+(mapTags?'checked':'')+'> Day / start-time tags</label><span class="hint" id="mapStat"></span></div>'+calFilterHtml(mapTypes,'map')+'<div id="bigmap"></div><div class="mapnote">Place pins are looked up from the item’s place, address or title (plus the trip’s place hint). Open an item and drag its pin if a spot is wrong. Transport legs are drawn between their From and To points.</div>';
+  $('#main').innerHTML='<div class="row1" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap"><select id="mapDay" class="btn" style="padding:6px 8px"><option value="">All days</option>'+days.map((d,i)=>'<option value="'+d+'"'+(d===mapDayFilter?' selected':'')+'>Day '+(i+1)+' · '+esc(fmtShort(d))+'</option>').join('')+'</select><label class="chk"><input type="checkbox" id="map_tags" '+(mapTags?'checked':'')+'> Day / start-time tags</label><label class="chk"><input type="checkbox" id="map_wx" '+(mapWx?'checked':'')+'> Weather</label><span class="hint" id="mapStat"></span></div>'+calFilterHtml(mapTypes,'map')+'<div id="bigmap"></div><div class="mapnote">Place pins are looked up from the item’s place, address or title (plus the trip’s place hint). Open an item and drag its pin if a spot is wrong. Transport legs are drawn between their From and To points.</div>';
   $('#mapDay').onchange=e=>{mapDayFilter=e.target.value;drawBigMap();};
   drawBigMap();
 }
@@ -1592,6 +1594,52 @@ async function drawBigMap(){
   }
   if(bounds.length)m.fitBounds(bounds,{padding:[30,30],maxZoom:14});
   const st=$('#mapStat');if(st)st.textContent=n+' mapped'+(missing?', '+missing+' not located yet':'');
+  if(mapWx)drawMapWeather(m);
+}
+/* weather badges on the map: one per place being visited (hotel / pinned place for each day). Uses the Alerts forecast when it is loaded, otherwise asks Open-Meteo itself. */
+const mapWxCache={};
+async function mapWxFor(g){
+  const out={};
+  g.days.forEach(d=>{const w=alMine()&&alData.wx&&alData.wx[d];if(w)out[d]=w;});
+  const need=g.days.filter(d=>!out[d]);if(!need.length)return out;
+  const key=g.lat.toFixed(1)+','+g.lng.toFixed(1);const C=mapWxCache[key]=mapWxCache[key]||{};
+  need.forEach(d=>{if(C[d]&&Date.now()-C[d].at<3*36e5)out[d]=C[d];});
+  const todo=need.filter(d=>!out[d]);if(!todo.length)return out;
+  try{
+    const j=await alJson('https://api.open-meteo.com/v1/forecast?latitude='+g.lat+'&longitude='+g.lng+'&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=16');
+    const D=j.daily||{};(D.time||[]).forEach((d,i)=>{if(todo.includes(d))out[d]=C[d]={code:D.weather_code[i],hi:alRound(D.temperature_2m_max[i]),lo:alRound(D.temperature_2m_min[i]),kind:'forecast',at:Date.now()};});
+  }catch(e){}
+  const rest=todo.filter(d=>!out[d]);
+  if(rest.length){
+    try{
+      const sh=rest.map(alPrevYear).sort();
+      const j=await alJson('https://archive-api.open-meteo.com/v1/archive?latitude='+g.lat+'&longitude='+g.lng+'&start_date='+sh[0]+'&end_date='+sh[sh.length-1]+'&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto');
+      const D=j.daily||{};rest.forEach(d=>{const i=(D.time||[]).indexOf(alPrevYear(d));if(i>=0)out[d]=C[d]={code:D.weather_code[i],hi:alRound(D.temperature_2m_max[i]),lo:alRound(D.temperature_2m_min[i]),kind:'lastyear',at:Date.now()};});
+    }catch(e){}
+  }
+  return out;
+}
+async function drawMapWeather(m){
+  if(!trip())return;
+  const locs=alDayLocs(),days=Object.keys(locs).filter(d=>!mapDayFilter||d===mapDayFilter);
+  if(!days.length)return;
+  const groups={};
+  days.forEach(d=>{const l=locs[d],k=l.lat.toFixed(1)+','+l.lng.toFixed(1);(groups[k]=groups[k]||{lat:l.lat,lng:l.lng,label:l.label,days:[]}).days.push(d);});
+  const res=await Promise.all(Object.values(groups).map(async g=>({g,w:await mapWxFor(g)})));
+  if(bigMap!==m)return; /* the map was redrawn while we waited */
+  let shown=0;
+  res.forEach(({g,w})=>{
+    const ds=g.days.filter(d=>w[d]);if(!ds.length)return;
+    const first=ds[0],x=w[first],[nm,ic]=wxInfo(x.code);
+    const tilde=x.kind==='forecast'?'':'~';
+    const lbl=mapDayFilter?'':'<span class="wxd">'+esc(fmtShort(first))+'</span>';
+    const html='<div class="wxb" title="'+esc(nm)+'">'+lbl+'<span class="wxi">'+ic+'</span>'+tilde+Math.round(x.hi)+'°<span class="wxlo">/'+tilde+Math.round(x.lo)+'°</span></div>';
+    const rows=ds.map(d=>{const y=w[d],[n2,i2]=wxInfo(y.code);return '<tr><td>'+esc(fmtShort(d))+'</td><td>'+i2+' '+esc(n2)+'</td><td>'+(y.kind==='forecast'?'':'~')+Math.round(y.hi)+'° / '+(y.kind==='forecast'?'':'~')+Math.round(y.lo)+'°C</td></tr>';}).join('');
+    const mk=L.marker([g.lat,g.lng],{icon:L.divIcon({className:'',html:html,iconSize:null,iconAnchor:[-14,34]}),zIndexOffset:500}).addTo(m);
+    mk.bindPopup('<b>'+esc(g.label||'Weather')+'</b><table class="wxtb">'+rows+'</table><div class="hint">'+(ds.some(d=>w[d].kind!=='forecast')?'~ = typical: the weather on this date last year. ':'')+'Forecast from Open-Meteo.</div>');
+    shown++;
+  });
+  const st=$('#mapStat');if(st&&shown)st.textContent+=' · weather at '+shown+' place'+(shown===1?'':'s');
 }
 async function locateAll(){
   const its=tripItems();let todo=0;
@@ -2833,6 +2881,7 @@ document.addEventListener('change',e=>{
   if(t.id==='rep_val'){repVal=t.value;renderAll();}
   if(t.id==='rep_meal'){repMeal=t.value;renderAll();}
   if(t.id==='tl_gaps'||t.id==='tl_min'){tlGap.on=$('#tl_gaps').checked;tlGap.min=+$('#tl_min').value||120;try{localStorage.setItem('travel-mgr-tlgaps-v1',JSON.stringify(tlGap));}catch(x){}renderAll();return;}
+  if(t.id==='map_wx'){mapWx=t.checked;try{localStorage.setItem('travel-mgr-mapwx-v1',mapWx?'1':'0');}catch(x){}drawBigMap();}
   if(t.id==='map_tags'){mapTags=t.checked;try{localStorage.setItem('travel-mgr-maptags-v1',mapTags?'1':'0');}catch(x){}drawBigMap();}
   if(t.id==='rep_all'){repAll=t.checked;renderAll();}
   if(t.id==='i_day'){imp.day=t.value;runImportPreview(true);return;}
